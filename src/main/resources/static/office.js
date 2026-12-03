@@ -23,7 +23,7 @@ function productImage(product) {
     return `<img class="product-photo" src="/images/${product.category.toLowerCase()}.webp" alt="" width="420" height="280">`;
 }
 function tile(p) {
-    return `<article class="tile">${productImage(p)}<small>${esc(categories[p.category] || p.category)}</small><h2><a href="#product/${p.id}">${esc(p.name)}</a></h2><span>В наличии · ${p.stock} шт.</span><strong>${money(p.price)}</strong><button data-add="${p.id}" data-max="${p.stock}" ${p.stock ? '' : 'disabled'}>В корзину</button></article>`;
+    return `<article class="tile">${productImage(p)}<small>${esc(categories[p.category] || p.category)}</small><h2><a href="#product/${p.id}">${esc(p.name)}</a></h2><span>В наличии · ${p.stock} шт.</span><strong>${money(p.price)}</strong><button data-add="${p.id}" data-max="${p.stock}" ${p.stock ? '' : 'disabled'}>В корзину</button><span class="stock-note" role="status"></span></article>`;
 }
 const grid = products => products.length ? '<div class="grid">'+products.map(tile).join('')+'</div>' : '<p>Товары не найдены.</p>';
 async function render() {
@@ -38,12 +38,12 @@ async function render() {
             <small>${esc(categories[product.category] || product.category)}</small><h1>${esc(product.name)}</h1>
             <dl class="specs">${rows}</dl><div class="row"><strong>${money(product.price)}</strong>
             <span>В наличии · ${product.stock} шт.</span>
-            <button data-add="${product.id}" data-max="${product.stock}" ${product.stock ? '' : 'disabled'}>В корзину</button></div>
+            <button data-add="${product.id}" data-max="${product.stock}" ${product.stock ? '' : 'disabled'}>В корзину</button><span class="stock-note" role="status"></span></div>
             </section>` + (compatible.length ? '<h2>'+title+'</h2>'+grid(compatible) : '');
     } else if (page === 'cart') {
         const products = await api('products');
         const items = products.filter(p => cart[p.id]);
-        html = '<h1>Корзина</h1>'+ (items.length ? items.map(p => `<div class="line"><strong>${esc(p.name)}</strong><div class="row"><label>Количество<input data-qty="${p.id}" type="number" min="1" value="${cart[p.id]}"></label><span>${money(p.price * cart[p.id])}</span><button data-remove="${p.id}">Удалить</button></div></div>`).join('')+`<h2>Итого ${money(items.reduce((sum,p)=>sum+p.price*cart[p.id],0))}</h2><form id="checkout"><label>Имя<input name="customerName" maxlength="100" required></label><label>Телефон<input type="tel" name="phone" pattern="[+]?[0-9]{10,15}" placeholder="+79000000000" required></label><button>Заказать самовывоз</button></form>` : '<p>Корзина пуста.</p><a href="#catalog">Перейти в каталог</a>');
+        html = '<h1>Корзина</h1>'+ (items.length ? items.map(p => `<div class="line"><strong>${esc(p.name)}</strong><div class="row"><label>Количество<input data-qty="${p.id}" type="number" min="1" max="${p.stock}" aria-describedby="stock-${p.id}" value="${cart[p.id]}"></label><span>${money(p.price * cart[p.id])}</span><button data-remove="${p.id}">Удалить</button><span class="stock-note" id="stock-${p.id}" role="status">${cart[p.id] > p.stock ? `Осталось ${p.stock} шт. Измените количество или удалите товар.` : ''}</span></div></div>`).join('')+`<h2>Итого ${money(items.reduce((sum,p)=>sum+p.price*cart[p.id],0))}</h2><form id="checkout"><label>Имя<input name="customerName" maxlength="100" required></label><label>Телефон<input type="tel" name="phone" pattern="[+]?[0-9]{10,15}" placeholder="+79000000000" required></label><button>Заказать самовывоз</button></form>` : '<p>Корзина пуста.</p><a href="#catalog">Перейти в каталог</a>');
     } else if (page === 'receipt') {
         const r = await api('orders/'+id);
         html = `<h1>Заказ на самовывоз</h1><div class="panel"><p>Номер заказа · ${esc(r.id)}</p><h2>${statuses[r.status]} · ${money(r.total)}</h2><p>Сохраните ссылку, чтобы проверить статус заказа.</p></div>`;
@@ -63,7 +63,7 @@ async function render() {
     } else {
         const query = new URLSearchParams(location.hash.split('?')[1] || '');
         const products = await api('products?'+query);
-        html = `<div class="hero"><h1>Магазин оргтехники</h1><p>Принтеры, МФУ и совместимые картриджи</p></div><form id="filters"><label>Поиск<input name="search" value="${esc(query.get('search') || '')}" placeholder="Название модели"></label><label>Категория<select name="category"><option value="">Все товары</option>${Object.entries(categories).map(([v,n])=>`<option value="${v}" ${query.get('category')===v?'selected':''}>${n}</option>`).join('')}</select></label><label class="availability"><input type="checkbox" name="inStock" value="true" ${query.get('inStock') === 'true' ? 'checked' : ''}> Только в наличии</label><button>Найти</button></form>`+grid(products);
+        html = `<div class="hero"><h1>Магазин оргтехники</h1><p>Принтеры, МФУ и совместимые картриджи</p></div><form id="filters"><label>Категория<select name="category"><option value="">Все товары</option>${Object.entries(categories).map(([v,n])=>`<option value="${v}" ${query.get('category')===v?'selected':''}>${n}</option>`).join('')}</select></label><label class="availability"><input type="checkbox" name="inStock" value="true" ${query.get('inStock') === 'true' ? 'checked' : ''}> Только в наличии</label><button>Применить фильтры</button></form>`+grid(products);
     }
     if (revision === current) screen.innerHTML = html;
 }
@@ -74,7 +74,10 @@ screen.addEventListener('click', async event => {
     try {
         if (b.dataset.add) {
             const key=b.dataset.add;
-            if ((cart[key] || 0) >= Number(b.dataset.max)) throw Error('В корзине уже весь доступный остаток.');
+            if ((cart[key] || 0) >= Number(b.dataset.max)) {
+                b.nextElementSibling.textContent = `Доступно ${b.dataset.max} шт. В корзине уже ${cart[key]} шт.`;
+                return;
+            }
             cart[key]=(cart[key] || 0)+1;
             save(); message.textContent='Товар добавлен в корзину.';
         } else if (b.dataset.remove) {
@@ -86,9 +89,16 @@ screen.addEventListener('click', async event => {
         }
     } catch(e) {report(e);}
 });
+screen.addEventListener('input', event => {
+    const field = event.target;
+    if (!field.dataset.qty) return;
+    const hint = document.getElementById('stock-' + field.dataset.qty);
+    hint.textContent = field.validity.rangeOverflow ? `Доступно только ${field.max} шт. Уменьшите количество.` : '';
+});
 screen.addEventListener('change', async event => {
     const input=event.target;
     if (!input.dataset.qty) return;
+    if (input.validity.rangeOverflow) document.getElementById('stock-' + input.dataset.qty).textContent = `Доступно только ${input.max} шт. В корзине осталось ${cart[input.dataset.qty]} шт.`;
     if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {input.value=cart[input.dataset.qty];return;}
     cart[input.dataset.qty]=input.valueAsNumber; save(); await render().catch(report);
 });
@@ -98,7 +108,10 @@ screen.addEventListener('submit', async event => {
     if (button.disabled) return;
     button.disabled=true; message.textContent='';
     try {
-        if (f.id==='filters') location.hash='catalog?'+new URLSearchParams(data);
+        if (f.id==='filters') {
+            data.search = document.querySelector('#nav-search input').value.trim();
+            location.hash='catalog?'+new URLSearchParams(data);
+        }
         if (f.id==='checkout') {
             data.items=Object.entries(cart).map(([id,quantity])=>({productId:Number(id),quantity}));
             const payload = JSON.stringify(data);
@@ -118,8 +131,15 @@ screen.addEventListener('submit', async event => {
     } catch(e) {report(e); if (e.status===409 && f.dataset.stock) await render().catch(report);}
     finally {button.disabled=false;}
 });
-function navigate() {message.textContent='';screen.replaceChildren();render().catch(report);}
+const searchForm = document.querySelector('#nav-search');
+searchForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const filters = document.querySelector('#filters');
+    const query = filters ? new URLSearchParams(new FormData(filters)) : new URLSearchParams();
+    query.set('search', searchForm.elements.search.value.trim());
+    location.hash = 'catalog?' + query;
+});
+function navigate() {
+    searchForm.elements.search.value = new URLSearchParams(location.hash.split('?')[1]).get('search') || '';message.textContent='';screen.replaceChildren();render().catch(report);}
 window.addEventListener('hashchange',navigate);
 save();navigate();
-
-
