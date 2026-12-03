@@ -14,6 +14,23 @@ class CatalogController {
 
     private final JdbcClient db;
 
+    record Specification(String label, String value) {}
+    record ProductCard(Product product, List<Specification> specifications, List<Product> compatible) {}
+
+    @GetMapping("/{id}/card")
+    ProductCard card(@PathVariable long id) {
+        Product product = detail(id);
+        var specs = db.sql("select label, value from product_spec where product_id = ? order by position, label")
+                .param(id).query(Specification.class).list();
+        var compatible = db.sql("""
+                select p.* from compatibility c join product p on p.id = c.cartridge_id where c.device_id = ?
+                union all
+                select p.* from compatibility c join product p on p.id = c.device_id where c.cartridge_id = ?
+                order by id
+                """).params(id, id).query(Product.class).list();
+        return new ProductCard(product, specs, compatible);
+    }
+
     CatalogController(JdbcClient db) {
         this.db = db;
     }

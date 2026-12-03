@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/orders")
 class OrderController {
     record Item(long productId, int quantity) {}
-    record Request(String customerName, String phone, List<Item> items) {}
+    record Request(String customerName, String phone, List<Item> items, UUID checkoutKey) {}
     record Receipt(UUID id, String status, BigDecimal total) {}
 
     private final OrderService orders;

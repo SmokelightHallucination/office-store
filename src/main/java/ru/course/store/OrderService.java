@@ -36,8 +36,14 @@ class OrderService {
             }
         }
         UUID id = UUID.randomUUID();
-        db.sql("insert into sale(id, customer_name, phone) values (?, ?, ?)")
-                .params(id, request.customerName().strip(), request.phone()).update();
+        int created = db.sql("""
+                insert into sale(id, customer_name, phone, checkout_key) values (:id, :name, :phone, :key)
+                on conflict (checkout_key) do nothing
+                """).param("id", id).param("name", request.customerName().strip())
+                .param("phone", request.phone()).param("key", request.checkoutKey()).update();
+        if (created == 0) {
+            return existingCheckout(request, quantities);
+        }
         for (var entry : quantities.entrySet()) {
             var price = db.sql("""
                     update product set stock = stock - :qty
@@ -50,6 +56,21 @@ class OrderService {
                     .params(id, entry.getKey(), entry.getValue(), price).update();
         }
         return receipt(id);
+    }
+
+    private OrderController.Receipt existingCheckout(OrderController.Request request, TreeMap<Long, Integer> quantities) {
+        var existingId = db.sql("""
+                select id from sale where checkout_key = ? and customer_name = ? and phone = ?
+                """).params(request.checkoutKey(), request.customerName().strip(), request.phone()).query(UUID.class).optional();
+        if (existingId.isPresent()) {
+            var items = db.sql("select product_id, quantity from sale_item where sale_id = ?")
+                    .param(existingId.get()).query(OrderController.Item.class).list();
+            if (items.size() == quantities.size() && items.stream()
+                    .allMatch(item -> Integer.valueOf(item.quantity()).equals(quantities.get(item.productId())))) {
+                return receipt(existingId.get());
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "С этим ключом уже оформлен другой заказ");
     }
 
     OrderController.Receipt receipt(UUID id) {

@@ -31,6 +31,11 @@ class ManagerAccess implements WebMvcConfigurer, HandlerInterceptor {
             return true;
         }
         response.setHeader("Cache-Control", "no-store");
+        var session = request.getSession(false);
+        if (session != null && Boolean.TRUE.equals(session.getAttribute(ManagerSession.ROLE))
+                && ("GET".equals(request.getMethod()) || "1".equals(request.getHeader("X-Office-Request")))) {
+            return true;
+        }
         String header = request.getHeader("Authorization");
         if (credential != null && header != null
                 && MessageDigest.isEqual(credential, header.getBytes(StandardCharsets.UTF_8))) {
